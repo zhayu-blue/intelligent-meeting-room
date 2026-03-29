@@ -1,0 +1,239 @@
+package com.meeting.service.impl;
+
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.meeting.entity.UserNotification;
+import com.meeting.mapper.UserNotificationMapper;
+import com.meeting.service.INotificationTemplateService;
+import com.meeting.service.IUserNotificationService;
+import com.meeting.service.IWebSocketService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+
+/**
+ * 增强的用户通知服务实现类
+ * 支持模板化通知、批量推送、实时推送等功能
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class EnhancedUserNotificationServiceImpl implements IUserNotificationService {
+
+    private final UserNotificationMapper userNotificationMapper;
+    private final INotificationTemplateService notificationTemplateService;
+    private final IWebSocketService webSocketService;
+
+    @Override
+    public boolean sendNotification(Long userId, String type, String title, String content) {
+        try {
+            UserNotification notification = new UserNotification();
+            notification.setUserId(userId);
+            notification.setType(type);
+            notification.setTitle(title);
+            notification.setContent(content);
+            notification.setStatus(0); // 未读
+            notification.setCreateTime(LocalDateTime.now());
+            
+            int result = userNotificationMapper.insert(notification);
+            
+            // 异步推送WebSocket消息
+            if (result > 0) {
+                pushWebSocketNotification(userId, notification);
+            }
+            
+            return result > 0;
+        } catch (Exception e) {
+            log.error("发送通知失败", e);
+            return false;
+        }
+    }
+
+    @Override
+    @Async
+    public void sendBatchNotifications(List<Long> userIds, String type, String title, String content) {
+        for (Long userId : userIds) {
+            sendNotification(userId, type, title, content);
+        }
+    }
+
+    /**
+     * 使用模板发送通知
+     */
+    public boolean sendTemplateNotification(Long userId, String templateType, Map<String, Object> parameters) {
+        try {
+            String content = notificationTemplateService.generateNotificationContent(templateType, parameters);
+            String title = extractTitleFromContent(content);
+            
+            return sendNotification(userId, templateType, title, content);
+        } catch (Exception e) {
+            log.error("发送模板通知失败", e);
+            return false;
+        }
+    }
+
+    /**
+     * 批量发送模板通知
+     */
+    @Async
+    public CompletableFuture<Void> sendBatchTemplateNotifications(List<Long> userIds, String templateType, Map<String, Object> parameters) {
+        for (Long userId : userIds) {
+            sendTemplateNotification(userId, templateType, parameters);
+        }
+        return CompletableFuture.completedFuture(null);
+    }
+
+    @Override
+    @Cacheable(value = "notifications", key = "#userId")
+    public List<UserNotification> getUserNotifications(Long userId) {
+        QueryWrapper<UserNotification> queryWrapper = new QueryWrapper<>();
+        queryWrapper.eq("user_id", userId)
+                   .orderByDesc("create_time")
+                   .last("LIMIT 50"); // 限制返回数量
+        
+        return userNotificationMapper.selectList(queryWrapper);
+    }
+
+    @Override
+    public boolean markAsRead(Long notificationId) {
+        try {
+            UserNotification notification = new UserNotification();
+            notification.setId(notificationId);
+            notification.setStatus(1); // 已读
+            notification.setReadTime(LocalDateTime.now());
+            
+            return userNotificationMapper.updateById(notification) > 0;
+        } catch (Exception e) {
+            log.error("标记通知为已读失败", e);
+            return false;
+        }
+    }
+
+    @Override
+    public boolean markAllAsRead(Long userId) {
+        try {
+            QueryWrapper<UserNotification> queryWrapper = new QueryWrapper<>();
+            queryWrapper.eq("user_id", userId).eq("status", 0);
+            
+            UserNotification update = new UserNotification();
+            update.setStatus(1);
+            update.setReadTime(LocalDateTime.now());
+            
+            return userNotificationMapper.update(update, queryWrapper) > 0;
+        } catch (Exception e) {
+            log.error("标记所有通知为已读失败", e);
+            return false;
+        }
+    }
+
+    @Override
+    public int getUnreadCount(Long userId) {
+        QueryWrapper<UserNotification> queryWrapper = new QueryWrapper<>();
+        queryWrapper.eq("user_id", userId).eq("status", 0);
+        return userNotificationMapper.selectCount(queryWrapper);
+    }
+
+    @Override
+    public boolean deleteNotification(Long notificationId) {
+        try {
+            return userNotificationMapper.deleteById(notificationId) > 0;
+        } catch (Exception e) {
+            log.error("删除通知失败", e);
+            return false;
+        }
+    }
+
+    /**
+     * 推送WebSocket通知
+     */
+    @Async
+    private void pushWebSocketNotification(Long userId, UserNotification notification) {
+        try {
+            Map<String, Object> message = Map.of(
+                "type", "notification",
+                "data", notification
+            );
+            
+            webSocketService.sendToUser(userId.toString(), message);
+        } catch (Exception e) {
+            log.error("推送WebSocket通知失败", e);
+        }
+    }
+
+    /**
+     * 从内容中提取标题
+     */
+    private String extractTitleFromContent(String content) {
+        if (content == null) return "";
+        
+        String[] lines = content.split("\n");
+        for (String line : lines) {
+            if (line.startsWith("标题：")) {
+                return line.substring(3).trim();
+            }
+        }
+        return "系统通知";
+    }
+
+    /**
+     * 清理过期通知
+     */
+    @Async
+    public void cleanExpiredNotifications() {
+        try {
+            QueryWrapper<UserNotification> queryWrapper = new QueryWrapper<>();
+            queryWrapper.lt("create_time", LocalDateTime.now().minusDays(30));
+            
+            userNotificationMapper.delete(queryWrapper);
+            log.info("清理过期通知完成");
+        } catch (Exception e) {
+            log.error("清理过期通知失败", e);
+        }
+    }
+
+    /**
+     * 获取通知统计
+     */
+    public Map<String, Object> getNotificationStatistics(Long userId) {
+        Map<String, Object> stats = new java.util.HashMap<>();
+        
+        try {
+            // 总通知数
+            QueryWrapper<UserNotification> totalQuery = new QueryWrapper<>();
+            totalQuery.eq("user_id", userId);
+            int totalCount = userNotificationMapper.selectCount(totalQuery);
+            
+            // 未读通知数
+            int unreadCount = getUnreadCount(userId);
+            
+            // 按类型统计
+            QueryWrapper<UserNotification> typeQuery = new QueryWrapper<>();
+            typeQuery.eq("user_id", userId)
+                     .ge("create_time", LocalDateTime.now().minusDays(7));
+            
+            List<UserNotification> recentNotifications = userNotificationMapper.selectList(typeQuery);
+            Map<String, Long> typeStats = recentNotifications.stream()
+                    .collect(java.util.stream.Collectors.groupingBy(
+                        UserNotification::getType,
+                        java.util.stream.Collectors.counting()
+                    ));
+            
+            stats.put("totalCount", totalCount);
+            stats.put("unreadCount", unreadCount);
+            stats.put("readCount", totalCount - unreadCount);
+            stats.put("typeStatistics", typeStats);
+            
+        } catch (Exception e) {
+            log.error("获取通知统计失败", e);
+            stats.put("error", "获取统计数据失败");
+        }
+        
+        return stats;
+    }
+}

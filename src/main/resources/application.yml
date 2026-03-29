@@ -1,0 +1,87 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: meeting-management
+
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:meeting_management}?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    username: ${DB_USERNAME:meeting_management}
+    password: ${DB_PASSWORD:}
+
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: GMT+8
+
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+
+  redis:
+    host: localhost
+    port: 6379
+    password: 
+    timeout: 3000
+    database: 0
+    lettuce:
+      pool:
+        max-active: 8
+        max-wait: -1
+        max-idle: 8
+        min-idle: 0
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    db-config:
+      id-type: auto
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+  mapper-locations: classpath*:mapper/**/*.xml
+
+logging:
+  level:
+    com.meeting: debug
+    org.springframework.security: debug
+
+mqtt:
+  broker:
+    url: tcp://localhost:1883
+  client:
+    id: meeting-management-client
+  username: 
+  password:
+
+# 文件上传配置
+file:
+  upload:
+    path: uploads
+    domain: http://localhost:8080
+
+# 大模型配置
+bigmodel:
+  enabled: true
+  api:
+    url: https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation
+    key: ${DASHSCOPE_API_KEY:}
+    model: qwen-turbo
+
+# JWT配置
+jwt:
+  secret: ${JWT_SECRET:}
+  expiration: ${JWT_EXPIRATION:86400000} # 默认24小时
+
+# 推荐算法配置
+recommendation:
+  weight:
+    capacity: 0.3      # 容量匹配权重
+    location: 0.2      # 位置匹配权重
+    equipment: 0.2     # 设备匹配权重
+    userPreference: 0.2 # 用户偏好权重
+    availability: 0.1   # 可用性权重

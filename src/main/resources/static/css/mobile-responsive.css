@@ -1,0 +1,513 @@
+/* 移动端响应式样式 */
+
+/* 基础响应式断点 */
+@media (max-width: 768px) {
+    /* 总体布局调整 */
+    .container {
+        padding: 0 10px;
+        max-width: 100%;
+    }
+    
+    .main-content {
+        margin: 10px 0;
+        padding: 15px;
+        border-radius: 8px;
+        background: #fff;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    
+    /* 导航栏适配 */
+    .navbar {
+        padding: 10px 0;
+    }
+    
+    .navbar-brand {
+        font-size: 18px;
+    }
+    
+    .navbar-nav {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+    
+    .navbar-toggler {
+        display: block;
+        border: none;
+        background: transparent;
+        padding: 5px;
+    }
+    
+    /* 表格适配 */
+    .table {
+        font-size: 14px;
+        display: block;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+    
+    .table th,
+    .table td {
+        padding: 8px 5px;
+        white-space: nowrap;
+    }
+    
+    /* 表单适配 */
+    .form-control {
+        font-size: 16px; /* 防止iOS缩放 */
+        padding: 12px;
+        border-radius: 6px;
+    }
+    
+    .form-group {
+        margin-bottom: 20px;
+    }
+    
+    .form-label {
+        font-size: 14px;
+        margin-bottom: 8px;
+        font-weight: 500;
+    }
+    
+    /* 按钮适配 */
+    .btn {
+        font-size: 16px;
+        padding: 12px 20px;
+        border-radius: 6px;
+        min-height: 44px; /* 触摸友好的最小高度 */
+        margin: 5px 0;
+        width: 100%;
+    }
+    
+    .btn-group {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    
+    .btn-group .btn {
+        width: 100%;
+        margin: 0;
+    }
+    
+    /* 卡片适配 */
+    .card {
+        margin-bottom: 15px;
+        border-radius: 8px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    
+    .card-body {
+        padding: 15px;
+    }
+    
+    .card-title {
+        font-size: 18px;
+        margin-bottom: 15px;
+    }
+    
+    /* 会议室列表适配 */
+    .room-list {
+        display: flex;
+        flex-direction: column;
+        gap: 15px;
+    }
+    
+    .room-card {
+        border: 1px solid #ddd;
+        border-radius: 8px;
+        padding: 15px;
+        background: #fff;
+    }
+    
+    .room-card h3 {
+        font-size: 18px;
+        margin: 0 0 10px 0;
+    }
+    
+    .room-info {
+        font-size: 14px;
+        line-height: 1.5;
+    }
+    
+    /* 预约表单适配 */
+    .reservation-form {
+        background: #fff;
+        padding: 20px;
+        border-radius: 8px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    
+    .datetime-picker {
+        width: 100%;
+        font-size: 16px;
+        padding: 12px;
+        border: 1px solid #ddd;
+        border-radius: 6px;
+    }
+    
+    /* 设备控制面板适配 */
+    .device-control-panel {
+        display: flex;
+        flex-direction: column;
+        gap: 15px;
+    }
+    
+    .device-card {
+        border: 1px solid #ddd;
+        border-radius: 8px;
+        padding: 15px;
+        background: #fff;
+    }
+    
+    .device-status {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 10px;
+    }
+    
+    .device-controls {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+    }
+    
+    /* 数据可视化适配 */
+    .chart-container {
+        margin: 20px 0;
+        padding: 15px;
+        background: #fff;
+        border-radius: 8px;
+    }
+    
+    .chart-canvas {
+        max-width: 100%;
+        height: 300px;
+    }
+    
+    /* 通知中心适配 */
+    .notification-list {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    
+    .notification-item {
+        padding: 15px;
+        border-left: 4px solid #007bff;
+        background: #f8f9fa;
+        border-radius: 0 6px 6px 0;
+    }
+    
+    .notification-title {
+        font-size: 16px;
+        font-weight: 500;
+        margin-bottom: 5px;
+    }
+    
+    .notification-content {
+        font-size: 14px;
+        line-height: 1.4;
+    }
+    
+    /* 用户信息适配 */
+    .user-profile {
+        text-align: center;
+        padding: 20px;
+    }
+    
+    .user-avatar {
+        width: 80px;
+        height: 80px;
+        border-radius: 50%;
+        margin: 0 auto 15px;
+        border: 3px solid #007bff;
+    }
+    
+    .user-name {
+        font-size: 20px;
+        font-weight: 600;
+        margin-bottom: 10px;
+    }
+    
+    /* 统计卡片适配 */
+    .stats-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 15px;
+    }
+    
+    .stat-card {
+        background: #fff;
+        padding: 20px;
+        border-radius: 8px;
+        text-align: center;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    
+    .stat-number {
+        font-size: 28px;
+        font-weight: 700;
+        color: #007bff;
+        margin-bottom: 5px;
+    }
+    
+    .stat-label {
+        font-size: 14px;
+        color: #666;
+    }
+    
+    /* 搜索框适配 */
+    .search-box {
+        position: relative;
+        margin-bottom: 20px;
+    }
+    
+    .search-input {
+        width: 100%;
+        font-size: 16px;
+        padding: 12px 45px 12px 15px;
+        border: 1px solid #ddd;
+        border-radius: 25px;
+        background: #f8f9fa;
+    }
+    
+    .search-btn {
+        position: absolute;
+        right: 5px;
+        top: 50%;
+        transform: translateY(-50%);
+        background: none;
+        border: none;
+        padding: 8px;
+        cursor: pointer;
+    }
+    
+    /* 分页适配 */
+    .pagination {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 5px;
+        margin: 20px 0;
+    }
+    
+    .page-item {
+        min-width: 40px;
+        height: 40px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid #ddd;
+        border-radius: 6px;
+        font-size: 14px;
+        text-decoration: none;
+        color: #007bff;
+    }
+    
+    .page-item.active {
+        background: #007bff;
+        color: #fff;
+        border-color: #007bff;
+    }
+    
+    /* 模态框适配 */
+    .modal {
+        padding: 20px;
+    }
+    
+    .modal-dialog {
+        margin: 0;
+        max-width: 100%;
+        width: 100%;
+    }
+    
+    .modal-content {
+        border-radius: 8px;
+        max-height: 90vh;
+        overflow-y: auto;
+    }
+    
+    .modal-header {
+        padding: 15px 20px;
+        border-bottom: 1px solid #eee;
+    }
+    
+    .modal-body {
+        padding: 20px;
+    }
+    
+    .modal-footer {
+        padding: 15px 20px;
+        border-top: 1px solid #eee;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    
+    /* 快捷操作按钮 */
+    .quick-actions {
+        position: fixed;
+        bottom: 20px;
+        right: 20px;
+        z-index: 1000;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    
+    .quick-action-btn {
+        width: 50px;
+        height: 50px;
+        border-radius: 50%;
+        border: none;
+        background: #007bff;
+        color: #fff;
+        font-size: 20px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+        cursor: pointer;
+        transition: all 0.3s ease;
+    }
+    
+    .quick-action-btn:hover {
+        transform: scale(1.1);
+        box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    }
+    
+    /* 手势支持 */
+    .swipe-container {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scroll-snap-type: x mandatory;
+    }
+    
+    .swipe-item {
+        scroll-snap-align: start;
+        flex-shrink: 0;
+        width: 100%;
+    }
+    
+    /* 触摸反馈 */
+    .touch-feedback {
+        transition: background-color 0.1s ease;
+    }
+    
+    .touch-feedback:active {
+        background-color: rgba(0, 123, 255, 0.1);
+    }
+    
+    /* 隐藏桌面端元素 */
+    .desktop-only {
+        display: none !important;
+    }
+    
+    /* 显示移动端元素 */
+    .mobile-only {
+        display: block !important;
+    }
+}
+
+/* 平板适配 */
+@media (min-width: 769px) and (max-width: 1024px) {
+    .stats-grid {
+        grid-template-columns: 1fr 1fr;
+    }
+    
+    .device-controls {
+        grid-template-columns: 1fr 1fr 1fr;
+    }
+    
+    .btn-group {
+        flex-direction: row;
+        gap: 10px;
+    }
+    
+    .btn-group .btn {
+        width: auto;
+    }
+}
+
+/* 大屏幕适配 */
+@media (min-width: 1025px) {
+    .stats-grid {
+        grid-template-columns: repeat(4, 1fr);
+    }
+    
+    .desktop-only {
+        display: block !important;
+    }
+    
+    .mobile-only {
+        display: none !important;
+    }
+}
+
+/* 横屏适配 */
+@media (max-width: 768px) and (orientation: landscape) {
+    .modal-dialog {
+        max-width: 90%;
+    }
+    
+    .form-row {
+        display: flex;
+        gap: 10px;
+    }
+    
+    .form-row .form-group {
+        flex: 1;
+    }
+}
+
+/* 小屏幕手机适配 */
+@media (max-width: 480px) {
+    .container {
+        padding: 0 5px;
+    }
+    
+    .main-content {
+        padding: 10px;
+    }
+    
+    .btn {
+        font-size: 14px;
+        padding: 10px 15px;
+    }
+    
+    .card-body {
+        padding: 10px;
+    }
+    
+    .stat-number {
+        font-size: 24px;
+    }
+    
+    .room-card,
+    .device-card {
+        padding: 10px;
+    }
+}
+
+/* iOS Safari 特殊适配 */
+@supports (-webkit-touch-callout: none) {
+    .form-control {
+        -webkit-appearance: none;
+        border-radius: 0;
+    }
+    
+    input[type="date"],
+    input[type="time"],
+    input[type="datetime-local"] {
+        -webkit-appearance: none;
+    }
+}
+
+/* Android 特殊适配 */
+@media screen and (-webkit-min-device-pixel-ratio: 0) {
+    .btn {
+        min-height: 48px;
+    }
+    
+    .form-control {
+        min-height: 48px;
+    }
+}

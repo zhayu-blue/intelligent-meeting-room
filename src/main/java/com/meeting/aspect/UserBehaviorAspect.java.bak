@@ -1,0 +1,130 @@
+package com.meeting.aspect;
+
+import com.meeting.entity.User;
+import com.meeting.entity.UserBehavior;
+import com.meeting.service.IUserBehaviorService;
+import com.meeting.util.SecurityUtils;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.aspectj.lang.ProceedingJoinPoint;
+import org.aspectj.lang.annotation.Around;
+import org.aspectj.lang.annotation.Aspect;
+import org.aspectj.lang.reflect.MethodSignature;
+import org.springframework.stereotype.Component;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+
+import javax.servlet.http.HttpServletRequest;
+import java.lang.reflect.Method;
+import java.time.LocalDateTime;
+
+/**
+ * 用户行为追踪切面
+ * 自动记录用户的关键操作行为
+ */
+@Slf4j
+@Aspect
+@Component
+@RequiredArgsConstructor
+public class UserBehaviorAspect {
+
+    private final IUserBehaviorService userBehaviorService;
+
+    @Around("@annotation(com.meeting.annotation.TrackUserBehavior)")
+    public Object trackUserBehavior(ProceedingJoinPoint joinPoint) throws Throwable {
+        long startTime = System.currentTimeMillis();
+        
+        // 获取请求信息
+        ServletRequestAttributes attributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        HttpServletRequest request = attributes != null ? attributes.getRequest() : null;
+        
+        // 获取当前用户
+        User currentUser = SecurityUtils.getCurrentUser();
+        
+        // 获取方法信息
+        MethodSignature signature = (MethodSignature) joinPoint.getSignature();
+        Method method = signature.getMethod();
+        
+        String actionType = method.getName();
+        String targetId = extractTargetId(joinPoint.getArgs());
+        String ipAddress = request != null ? getClientIpAddress(request) : "unknown";
+        
+        Object result = null;
+        Exception exception = null;
+        
+        try {
+            // 执行原方法
+            result = joinPoint.proceed();
+            return result;
+        } catch (Exception e) {
+            exception = e;
+            throw e;
+        } finally {
+            // 记录用户行为
+            try {
+                if (currentUser != null) {
+                    UserBehavior behavior = new UserBehavior();
+                    behavior.setUserId(currentUser.getId());
+                    behavior.setActionType(actionType);
+                    behavior.setTargetId(targetId != null ? Long.parseLong(targetId) : null);
+                    behavior.setActionTime(LocalDateTime.now());
+                    behavior.setIpAddress(ipAddress);
+                    
+                    // 记录操作结果
+                    if (exception != null) {
+                        behavior.setActionType(actionType + "_FAILED");
+                    }
+                    
+                    userBehaviorService.save(behavior);
+                    
+                    long duration = System.currentTimeMillis() - startTime;
+                    log.info("用户行为记录: 用户={}, 操作={}, 耗时={}ms, 结果={}", 
+                            currentUser.getUsername(), actionType, duration, exception == null ? "成功" : "失败");
+                }
+            } catch (Exception e) {
+                log.error("记录用户行为失败", e);
+            }
+        }
+    }
+    
+    /**
+     * 从方法参数中提取目标ID
+     */
+    private String extractTargetId(Object[] args) {
+        if (args == null || args.length == 0) {
+            return null;
+        }
+        
+        // 尝试从参数中提取ID
+        for (Object arg : args) {
+            if (arg instanceof Long) {
+                return arg.toString();
+            } else if (arg instanceof Integer) {
+                return arg.toString();
+            } else if (arg instanceof String) {
+                // 检查是否是数字字符串
+                if (((String) arg).matches("\\d+")) {
+                    return (String) arg;
+                }
+            }
+        }
+        return null;
+    }
+    
+    /**
+     * 获取客户端真实IP地址
+     */
+    private String getClientIpAddress(HttpServletRequest request) {
+        String xForwardedFor = request.getHeader("X-Forwarded-For");
+        if (xForwardedFor != null && !xForwardedFor.isEmpty() && !"unknown".equalsIgnoreCase(xForwardedFor)) {
+            return xForwardedFor.split(",")[0].trim();
+        }
+        
+        String xRealIp = request.getHeader("X-Real-IP");
+        if (xRealIp != null && !xRealIp.isEmpty() && !"unknown".equalsIgnoreCase(xRealIp)) {
+            return xRealIp;
+        }
+        
+        return request.getRemoteAddr();
+    }
+}

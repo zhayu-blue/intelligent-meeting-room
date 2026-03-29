@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.meeting.mapper.FaultReportMapper">
+
+    <!-- 分页查询故障上报列表 -->
+    <select id="getFaultReportPage" resultType="com.meeting.entity.FaultReport">
+        SELECT 
+            id, room_id, room_name, device_id, device_name, fault_type, fault_description,
+            reporter_id, reporter_name, reporter_contact, status, handler_id, handler_name,
+            handle_time, handle_description, fault_images, urgency_level, estimated_fix_time,
+            actual_fix_time, create_time, update_time, deleted
+        FROM fault_report
+        WHERE deleted = 0
+        <if test="roomId != null">
+            AND room_id = #{roomId}
+        </if>
+        <if test="status != null">
+            AND status = #{status}
+        </if>
+        <if test="faultType != null">
+            AND fault_type = #{faultType}
+        </if>
+        ORDER BY create_time DESC
+    </select>
+
+    <!-- 根据状态统计故障数量 -->
+    <select id="getFaultStatistics" resultType="map">
+        SELECT 
+            status,
+            COUNT(*) as count
+        FROM fault_report
+        WHERE deleted = 0
+        <if test="roomId != null">
+            AND room_id = #{roomId}
+        </if>
+        GROUP BY status
+    </select>
+
+    <!-- 获取最近的故障上报 -->
+    <select id="getRecentFaultReports" resultType="com.meeting.entity.FaultReport">
+        SELECT 
+            id, room_id, room_name, device_id, device_name, fault_type, fault_description,
+            reporter_id, reporter_name, reporter_contact, status, handler_id, handler_name,
+            handle_time, handle_description, fault_images, urgency_level, estimated_fix_time,
+            actual_fix_time, create_time, update_time, deleted
+        FROM fault_report
+        WHERE deleted = 0
+        ORDER BY create_time DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 根据时间范围查询故障 -->
+    <select id="getFaultReportsByTimeRange" resultType="com.meeting.entity.FaultReport">
+        SELECT 
+            id, room_id, room_name, device_id, device_name, fault_type, fault_description,
+            reporter_id, reporter_name, reporter_contact, status, handler_id, handler_name,
+            handle_time, handle_description, fault_images, urgency_level, estimated_fix_time,
+            actual_fix_time, create_time, update_time, deleted
+        FROM fault_report
+        WHERE deleted = 0
+        AND create_time BETWEEN #{startTime} AND #{endTime}
+        ORDER BY create_time DESC
+    </select>
+
+    <!-- 获取处理中的故障 -->
+    <select id="getProcessingFaultReports" resultType="com.meeting.entity.FaultReport">
+        SELECT 
+            id, room_id, room_name, device_id, device_name, fault_type, fault_description,
+            reporter人_id, reporter_name, reporter_contact, status, handler_id, handler_name,
+            handle_time, handle_description, fault_images, urgency_level, estimated_fix_time,
+            actual_fix_time, create_time, update_time, deleted
+        FROM fault_report
+        WHERE deleted = 0 AND status = 2
+        ORDER BY create_time ASC
+    </select>
+
+    <!-- 获取超时未处理的故障 -->
+    <select id="getOverdueFaultReports" resultType="com.meeting.entity.FaultReport">
+        SELECT 
+            id, room_id, room_name, device_id, device_name, fault_type, fault_description,
+            reporter_id, reporter_name, reporter_contact, status, handler_id, handler_name,
+            handle_time, handle_description, fault_images, urgency_level, estimated_fix_time,
+            actual_fix_time, create_time, update_time, deleted
+        FROM fault_report
+        WHERE deleted = 0 
+        AND status IN (1, 2)
+        AND create_time &lt; DATE_SUB(NOW(), INTERVAL #{hours} HOUR)
+        ORDER BY create_time ASC
+    </select>
+
+</mapper>

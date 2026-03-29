@@ -1,0 +1,385 @@
+package com.meeting.service.impl;
+
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.meeting.annotation.TrackUserBehavior;
+import com.meeting.dto.DeviceControlDTO;
+import com.meeting.dto.DeviceStatusDTO;
+import com.meeting.entity.DeviceControlLog;
+import com.meeting.entity.SmartDevice;
+import com.meeting.mapper.DeviceControlLogMapper;
+import com.meeting.mapper.SmartDeviceMapper;
+import com.meeting.service.IDeviceService;
+import com.meeting.service.IMqttService;
+import com.meeting.service.IWebSocketService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * 优化的设备服务实现类
+ * 增加缓存、异步处理、批量操作等性能优化
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class OptimizedDeviceServiceImpl implements IDeviceService {
+
+    private final SmartDeviceMapper smartDeviceMapper;
+    private final DeviceControlLogMapper deviceControlLogMapper;
+    private final IMqttService mqttService;
+    private final IWebSocketService webSocketService;
+
+    // 设备状态缓存
+    private final Map<Long, DeviceStatusDTO> deviceStatusCache = new ConcurrentHashMap<>();
+    
+    // 批量操作队列
+    private final Map<String, List<DeviceControlDTO>> batchOperationQueue = new ConcurrentHashMap<>();
+
+    @Override
+    @Cacheable(value = "devices", key = "#roomId")
+    public List<DeviceStatusDTO> getDevicesByRoomId(Long roomId) {
+        try {
+            QueryWrapper<SmartDevice> queryWrapper = new QueryWrapper<>();
+            queryWrapper.eq("room_id", roomId)
+                       .eq("deleted", 0);
+            
+            List<SmartDevice> devices = smartDeviceMapper.selectList(queryWrapper);
+            
+            return devices.stream()
+                    .map(this::convertToStatusDTO)
+                    .collect(java.util.stream.Collectors.toList());
+        } catch (Exception e) {
+            log.error("获取会议室设备失败", e);
+            return java.util.Collections.emptyList();
+        }
+    }
+
+    @Override
+    @Cacheable(value = "allDevices", unless = "#result == null || #result.isEmpty()")
+    public List<DeviceStatusDTO> getAllDevices() {
+        try {
+            QueryWrapper<SmartDevice> queryWrapper = new QueryWrapper<>();
+            queryWrapper.eq("deleted", 0);
+            
+            List<SmartDevice> devices = smartDeviceMapper.selectList(queryWrapper);
+            
+            return devices.stream()
+                    .map(this::convertToStatusDTO)
+                    .collect(java.util.stream.Collectors.toList());
+        } catch (Exception e) {
+            log.error("获取所有设备失败", e);
+            return java.util.Collections.emptyList();
+        }
+    }
+
+    @Override
+    @Cacheable(value = "device", key = "#id")
+    public DeviceStatusDTO getDeviceById(Long id) {
+        try {
+            // 先从本地缓存查找
+            DeviceStatusDTO cachedStatus = deviceStatusCache.get(id);
+            if (cachedStatus != null && isCacheValid(cachedStatus)) {
+                return cachedStatus;
+            }
+            
+            SmartDevice device = smartDeviceMapper.selectById(id);
+            if (device == null) {
+                return null;
+            }
+            
+            DeviceStatusDTO statusDTO = convertToStatusDTO(device);
+            
+            // 更新缓存
+            deviceStatusCache.put(id, statusDTO);
+            
+            return statusDTO;
+        } catch (Exception e) {
+            log.error("获取设备详情失败", e);
+            return null;
+        }
+    }
+
+    @Override
+    @TrackUserBehavior("control_device")
+    @CacheEvict(value = {"device", "devices", "allDevices"}, allEntries = true)
+    public boolean controlDevice(DeviceControlDTO controlDTO) {
+        try {
+            // 异步执行设备控制
+            return controlDeviceAsync(controlDTO).get(10, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            log.error("设备控制失败", e);
+            return false;
+        }
+    }
+
+    /**
+     * 异步设备控制
+     */
+    @Async
+    public CompletableFuture<Boolean> controlDeviceAsync(DeviceControlDTO controlDTO) {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                SmartDevice device = smartDeviceMapper.selectById(controlDTO.getDeviceId());
+                if (device == null) {
+                    log.warn("设备不存在: {}", controlDTO.getDeviceId());
+                    return false;
+                }
+                
+                // 检查设备是否在线
+                if (device.getOnline() != 1) {
+                    log.warn("设备离线: {}", device.getDeviceName());
+                    return false;
+                }
+                
+                // 记录控制前状态
+                int statusBefore = device.getStatus();
+                
+                // 发送MQTT控制指令
+                boolean mqttSuccess = sendMqttControlCommand(device, controlDTO);
+                
+                if (mqttSuccess) {
+                    // 更新设备状态
+                    updateDeviceStatus(device, controlDTO);
+                    
+                    // 记录控制日志
+                    recordControlLog(controlDTO, statusBefore, device.getStatus(), 1);
+                    
+                    // 推送WebSocket消息
+                    pushDeviceStatusUpdate(device.getRoomId(), controlDTO.getDeviceId());
+                    
+                    // 清除缓存
+                    deviceStatusCache.remove(controlDTO.getDeviceId());
+                    
+                    return true;
+                } else {
+                    // 记录失败日志
+                    recordControlLog(controlDTO, statusBefore, statusBefore, 0);
+                    return false;
+                }
+                
+            } catch (Exception e) {
+                log.error("异步设备控制失败", e);
+                return false;
+            }
+        });
+    }
+
+    /**
+     * 批量设备控制
+     */
+    @Async
+    @TrackUserBehavior("batch_control_devices")
+    public CompletableFuture<Map<Long, Boolean>> batchControlDevices(List<DeviceControlDTO> controlDTOs) {
+        return CompletableFuture.supplyAsync(() -> {
+            Map<Long, Boolean> results = new ConcurrentHashMap<>();
+            
+            // 分批处理，避免MQTT阻塞
+            List<List<DeviceControlDTO>> batches = partitionList(controlDTOs, 5);
+            
+            for (List<DeviceControlDTO> batch : batches) {
+                List<CompletableFuture<Boolean>> futures = batch.stream()
+                        .map(this::controlDeviceAsync)
+                        .collect(java.util.stream.Collectors.toList());
+                
+                // 等待当前批次完成
+                CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
+                
+                // 收集结果
+                for (int i = 0; i < batch.size(); i++) {
+                    try {
+                        results.put(batch.get(i).getDeviceId(), futures.get(i).get());
+                    } catch (Exception e) {
+                        results.put(batch.get(i).getDeviceId(), false);
+                    }
+                }
+                
+                // 批次间短暂延迟
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            
+            return results;
+        });
+    }
+
+    /**
+     * 添加到批量操作队列
+     */
+    public void addToBatchQueue(String batchId, DeviceControlDTO controlDTO) {
+        batchOperationQueue.computeIfAbsent(batchId, k -> new java.util.ArrayList<>()).add(controlDTO);
+    }
+
+    /**
+     * 执行批量操作
+     */
+    @Async
+    public CompletableFuture<Map<Long, Boolean>> executeBatchOperation(String batchId) {
+        List<DeviceControlDTO> batch = batchOperationQueue.get(batchId);
+        if (batch == null || batch.isEmpty()) {
+            return CompletableFuture.completedFuture(new ConcurrentHashMap<>());
+        }
+        
+        Map<Long, Boolean> result = batchControlDevices(batch).join();
+        batchOperationQueue.remove(batchId);
+        
+        return result;
+    }
+
+    /**
+     * 发送MQTT控制指令
+     */
+    private boolean sendMqttControlCommand(SmartDevice device, DeviceControlDTO controlDTO) {
+        try {
+            String topic = "meeting/control/" + device.getId();
+            Map<String, Object> payload = Map.of(
+                "deviceId", device.getId(),
+                "deviceType", device.getDeviceType(),
+                "command", controlDTO.getCommand(),
+                "value", controlDTO.getValue(),
+                "timestamp", System.currentTimeMillis()
+            );
+            
+            return mqttService.publish(topic, payload);
+        } catch (Exception e) {
+            log.error("发送MQTT控制指令失败", e);
+            return false;
+        }
+    }
+
+    /**
+     * 更新设备状态
+     */
+    private void updateDeviceStatus(SmartDevice device, DeviceControlDTO controlDTO) {
+        try {
+            // 根据控制指令更新设备状态
+            switch (controlDTO.getCommand().toLowerCase()) {
+                case "turn_on":
+                case "power_on":
+                    device.setStatus(1);
+                    device.setValue(1);
+                    break;
+                case "turn_off":
+                case "power_off":
+                    device.setStatus(0);
+                    device.setValue(0);
+                    break;
+                case "set_temperature":
+                    device.setValue(Integer.parseInt(controlDTO.getValue().toString()));
+                    break;
+                case "set_brightness":
+                    device.setValue(Integer.parseInt(controlDTO.getValue().toString()));
+                    break;
+                default:
+                    log.warn("未知的控制指令: {}", controlDTO.getCommand());
+            }
+            
+            device.setUpdateTime(LocalDateTime.now());
+            smartDeviceMapper.updateById(device);
+            
+        } catch (Exception e) {
+            log.error("更新设备状态失败", e);
+        }
+    }
+
+    /**
+     * 记录控制日志
+     */
+    private void recordControlLog(DeviceControlDTO controlDTO, int statusBefore, int statusAfter, int result) {
+        try {
+            DeviceControlLog log = new DeviceControlLog();
+            log.setDeviceId(controlDTO.getDeviceId());
+            log.setUserId(controlDTO.getUserId());
+            log.setControlType(controlDTO.getCommand());
+            log.setControlData(controlDTO.getValue().toString());
+            log.setResult(result);
+            log.setStatusBefore(statusBefore);
+            log.setStatusAfter(statusAfter);
+            log.setCreateTime(LocalDateTime.now());
+            
+            deviceControlLogMapper.insert(log);
+        } catch (Exception e) {
+            log.error("记录控制日志失败", e);
+        }
+    }
+
+    /**
+     * 推送设备状态更新
+     */
+    @Async
+    private void pushDeviceStatusUpdate(Long roomId, Long deviceId) {
+        try {
+            DeviceStatusDTO status = getDeviceById(deviceId);
+            if (status != null) {
+                Map<String, Object> message = Map.of(
+                    "type", "device_status_update",
+                    "roomId", roomId,
+                    "deviceId", deviceId,
+                    "status", status
+                );
+                
+                webSocketService.broadcastToRoom(roomId.toString(), message);
+            }
+        } catch (Exception e) {
+            log.error("推送设备状态更新失败", e);
+        }
+    }
+
+    /**
+     * 转换为状态DTO
+     */
+    private DeviceStatusDTO convertToStatusDTO(SmartDevice device) {
+        DeviceStatusDTO status = new DeviceStatusDTO();
+        status.setId(device.getId());
+        status.setDeviceName(device.getDeviceName());
+        status.setDeviceType(device.getDeviceType());
+        status.setRoomId(device.getRoomId());
+        status.setStatus(device.getStatus());
+        status.setOnline(device.getOnline());
+        status.setValue(device.getValue());
+        status.setMode(device.getMode());
+        status.setUpdateTime(device.getUpdateTime());
+        return status;
+    }
+
+    /**
+     * 检查缓存是否有效
+     */
+    private boolean isCacheValid(DeviceStatusDTO status) {
+        return status != null && status.getUpdateTime() != null && 
+               status.getUpdateTime().isAfter(LocalDateTime.now().minusMinutes(5));
+    }
+
+    /**
+     * 分割列表
+     */
+    private <T> List<List<T>> partitionList(List<T> list, int batchSize) {
+        List<List<T>> partitions = new java.util.ArrayList<>();
+        for (int i = 0; i < list.size(); i += batchSize) {
+            partitions.add(list.subList(i, Math.min(i + batchSize, list.size())));
+        }
+        return partitions;
+    }
+
+    /**
+     * 清理过期缓存
+     */
+    @Async
+    public void cleanExpiredCache() {
+        LocalDateTime cutoff = LocalDateTime.now().minusMinutes(5);
+        deviceStatusCache.entrySet().removeIf(entry -> 
+            entry.getValue().getUpdateTime().isBefore(cutoff));
+    }
+}

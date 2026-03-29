@@ -1,0 +1,125 @@
+package com.meeting.config;
+
+import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.integration.annotation.ServiceActivator;
+import org.springframework.integration.channel.DirectChannel;
+import org.springframework.integration.core.MessageProducer;
+import org.springframework.integration.mqtt.core.DefaultMqttPahoClientFactory;
+import org.springframework.integration.mqtt.core.MqttPahoClientFactory;
+import org.springframework.integration.mqtt.inbound.MqttPahoMessageDrivenChannelAdapter;
+import org.springframework.integration.mqtt.outbound.MqttPahoMessageHandler;
+import org.springframework.integration.mqtt.support.DefaultPahoMessageConverter;
+import org.springframework.messaging.Message;
+import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.MessageHandler;
+
+/**
+ * MQTT配置类
+ * 优化MQTT连接配置，增加重连机制和超时设置
+ */
+@Configuration
+public class MqttConfig {
+
+    @Value("${mqtt.broker.url:tcp://localhost:1883}")
+    private String brokerUrl;
+
+    @Value("${mqtt.client.id:meeting-management-client}")
+    private String clientId;
+
+    @Value("${mqtt.username:}")
+    private String username;
+
+    @Value("${mqtt.password:}")
+    private String password;
+
+    @Bean
+    public MqttPahoClientFactory mqttClientFactory() {
+        DefaultMqttPahoClientFactory factory = new DefaultMqttPahoClientFactory();
+        factory.setConnectionOptions(getMqttConnectOptions());
+        return factory;
+    }
+
+    /**
+     * MQTT连接选项配置
+     */
+    private MqttConnectOptions getMqttConnectOptions() {
+        MqttConnectOptions options = new MqttConnectOptions();
+        options.setServerURIs(new String[]{brokerUrl});
+        options.setClientId(clientId + "-" + System.currentTimeMillis());
+        
+        // 设置用户名和密码
+        if (username != null && !username.isEmpty()) {
+            options.setUserName(username);
+        }
+        if (password != null && !password.isEmpty()) {
+            options.setPassword(password.toCharArray());
+        }
+        
+        // 连接选项
+        options.setCleanSession(true);
+        options.setAutomaticReconnect(true); // 自动重连
+        options.setConnectionTimeout(10); // 连接超时10秒
+        options.setKeepAliveInterval(20); // 心跳间隔20秒
+        options.setMaxReconnectDelay(60); // 最大重连延迟60秒
+        options.setMqttVersion(MqttConnectOptions.MQTT_VERSION_3_1_1);
+        
+        return options;
+    }
+
+    @Bean
+    public MessageChannel mqttInputChannel() {
+        return new DirectChannel();
+    }
+
+    @Bean
+    public MessageChannel mqttOutputChannel() {
+        return new DirectChannel();
+    }
+
+    /**
+     * 入站消息适配器
+     */
+    @Bean
+    public MessageProducer inbound() {
+        MqttPahoMessageDrivenChannelAdapter adapter =
+                new MqttPahoMessageDrivenChannelAdapter(clientId, mqttClientFactory(), "meeting/+/status");
+        adapter.setCompletionTimeout(5000);
+        adapter.setConverter(new DefaultPahoMessageConverter());
+        adapter.setQos(1);
+        adapter.setOutputChannel(mqttInputChannel());
+        return adapter;
+    }
+
+    /**
+     * 出站消息处理器
+     */
+    @Bean
+    @ServiceActivator(inputChannel = "mqttOutputChannel")
+    public MessageHandler mqttOutbound() {
+        MqttPahoMessageHandler messageHandler = new MqttPahoMessageHandler(clientId, mqttClientFactory());
+        messageHandler.setAsync(true); // 异步发送
+        messageHandler.setDefaultTopic("meeting/control");
+        messageHandler.setConverter(new DefaultPahoMessageConverter());
+        return messageHandler;
+    }
+
+    // 保留原有的getter方法
+    public String getBrokerUrl() {
+        return brokerUrl;
+    }
+
+    public String getClientId() {
+        return clientId;
+    }
+
+    public String getUsername() {
+        return username;
+    }
+
+    public String getPassword() {
+        return password;
+    }
+}
